@@ -1,6 +1,6 @@
 # orbital-simulator
 
-An interactive Unity orbital mechanics simulator for experimenting with celestial body trajectories across large spatial scales.
+An interactive Unity orbital mechanics simulator for experimenting with celestial body trajectories across large spatial scales. (Built for 16:9 aspect ratio)
 
 ## Play
 - **Executable:** Download the packaged build from the [Releases](https://github.com/adv2709/orbital-simulator/releases) page.
