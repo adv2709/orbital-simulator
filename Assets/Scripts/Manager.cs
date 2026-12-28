@@ -1,339 +1,210 @@
+using System.Collections.Generic;
+using System.Globalization;
 using TMPro;
 using UnityEngine;
 
 public class Manager : MonoBehaviour
 {
-    public double screenSpan = 17.7; //meters
-    GameObject[] Bodies;
-    public float dt;
-    public double scale; //one unity unit is this many meters
-    private const double G = 6.67430e-11;
+    public double screenSpan = 17.7; // meters
+    public double scale = 1.0; // meters per Unity world unit
     public float fixedDt = 0.01f;
-    float accumulator;
+    public float maxFrameDt = 0.05f;
+
     public TMP_InputField scaleInput;
     public TMP_Dropdown scaleDropdown;
-    void Start()
+
+    private const double G = 6.67430e-11;
+    private const double DefaultViewportWidthUnits = 17.7;
+
+    private readonly List<GameObject> bodies = new List<GameObject>();
+    private float accumulator;
+
+    private void Start()
     {
-        scale = screenSpan / 17.7; //one unity unit is this many meters
-        Simulate();
+        scale = screenSpan / DefaultViewportWidthUnits;
+        RefreshBodies();
     }
 
-    void Update()
+    private void Update()
     {
-        dt = Time.deltaTime;
+        float frameDt = Mathf.Min(Time.deltaTime, maxFrameDt);
+        accumulator += frameDt;
 
-            SimulateStep();
-
-
+        while (accumulator >= fixedDt)
+        {
+            SimulateStep(fixedDt);
+            accumulator -= fixedDt;
+        }
     }
 
     public void ChangeScale()
     {
-        if (scaleInput.text == "")
+        if (scaleInput == null || string.IsNullOrWhiteSpace(scaleInput.text))
         {
-            scale = 17.7f;
+            scale = screenSpan / DefaultViewportWidthUnits;
+            return;
         }
-        else
+
+        if (!double.TryParse(scaleInput.text, NumberStyles.Float, CultureInfo.InvariantCulture, out double inputValue) &&
+            !double.TryParse(scaleInput.text, NumberStyles.Float, CultureInfo.CurrentCulture, out inputValue))
         {
-            double mult = int.Parse(scaleDropdown.options[scaleDropdown.value].text.Substring(1).Replace(",", ""));
-            scale = (float.Parse(scaleInput.text) * mult) / 17.7;
+            return;
         }
+
+        double multiplier = 1.0;
+        if (scaleDropdown != null && scaleDropdown.options != null && scaleDropdown.options.Count > 0)
+        {
+            string label = scaleDropdown.options[scaleDropdown.value].text;
+            string cleaned = label.TrimStart('x', 'X').Replace(",", "").Trim();
+            if (double.TryParse(cleaned, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsedMult) && parsedMult > 0)
+            {
+                multiplier = parsedMult;
+            }
+        }
+
+        scale = (inputValue * multiplier) / DefaultViewportWidthUnits;
     }
 
-
-    void SimulateStep()
+    public void RefreshBodies()
     {
-        foreach (GameObject body in Bodies)
+        bodies.Clear();
+        GameObject[] found = GameObject.FindGameObjectsWithTag("Planet");
+        for (int i = 0; i < found.Length; i++)
         {
-            CelestialBody celestialBody = body.GetComponent<CelestialBody>();
-            celestialBody.netAcceleration = Vector2.zero;
-        }
-
-        foreach (GameObject bodyA in Bodies)
-        {
-            CelestialBody a = bodyA.GetComponent<CelestialBody>();
-
-            foreach (GameObject bodyB in Bodies)
+            if (found[i] != null && found[i].GetComponent<CelestialBody>() != null)
             {
-                if (bodyA == bodyB) continue;
-
-                CelestialBody b = bodyB.GetComponent<CelestialBody>();
-
-                Vector2 toB = (b.pos - a.pos);
-
-                float distance = toB.magnitude;
-                distance = Mathf.Max(distance, 0.1f);
-
-                float force = (float)((G * a.mass * b.mass) / (distance * distance));
-
-                Vector2 acc = (force / a.mass) * toB.normalized;
-
-                a.netAcceleration += acc;
+                bodies.Add(found[i]);
             }
         }
-        //lets set the first half positions of everything
-        foreach (GameObject body in Bodies)
-        {
-            CelestialBody c = body.GetComponent<CelestialBody>();
-
-            c.kv1 = c.velocity;
-            c.ka1 = c.netAcceleration;
-            c.posHalf1 = c.pos + c.kv1 * (dt / 2);
-
-        }
-
-
-        foreach (GameObject body in Bodies)
-        {
-            CelestialBody a = body.GetComponent<CelestialBody>();
-            a.ka2 = Vector2.zero;
-            foreach (GameObject bodyB in Bodies)
-            {
-                if (body == bodyB) continue;
-
-                CelestialBody b = bodyB.GetComponent<CelestialBody>();
-
-                Vector2 toB = (b.posHalf1 - a.posHalf1);
-
-                float distance = toB.magnitude;
-                distance = Mathf.Max(distance, 0.1f);
-
-                float force = (float)((G * a.mass * b.mass) / (distance * distance));
-
-                Vector2 acc = (force / a.mass) * toB.normalized;
-
-                a.ka2 += acc;
-            }
-            a.kv2 = a.kv1 + (a.ka2 * (dt / 2));
-        }
-
-        foreach (GameObject body in Bodies)
-        {
-            CelestialBody c = body.GetComponent<CelestialBody>();
-
-            c.posHalf2 = c.pos + c.kv2 * (dt / 2);
-        }
-
-        foreach (GameObject body in Bodies)
-        {
-            CelestialBody a = body.GetComponent<CelestialBody>();
-            a.ka3 = Vector2.zero;
-            foreach (GameObject bodyB in Bodies)
-            {
-                if (body == bodyB) continue;
-
-                CelestialBody b = bodyB.GetComponent<CelestialBody>();
-
-                Vector2 toB = (b.posHalf2 - a.posHalf2);
-
-                float distance = toB.magnitude;
-                distance = Mathf.Max(distance, 0.1f);
-
-                float force = (float)((G * a.mass * b.mass) / (distance * distance));
-
-                Vector2 acc = (force / a.mass) * toB.normalized;
-
-                a.ka3 += acc;
-            }
-        }
-
-        foreach (GameObject body in Bodies)
-        {
-            CelestialBody c = body.GetComponent<CelestialBody>();
-            c.kv3 = c.kv1 + c.ka3 * dt;
-            c.posFull = c.pos + c.kv3 * dt;
-
-        }
-
-        foreach (GameObject body in Bodies)
-        {
-            CelestialBody a = body.GetComponent<CelestialBody>();
-            a.ka4 = Vector2.zero;
-            foreach (GameObject bodyB in Bodies)
-            {
-                if (body == bodyB) continue;
-
-                CelestialBody b = bodyB.GetComponent<CelestialBody>();
-
-                Vector2 toB = (b.posFull - a.posFull);
-
-                float distance = toB.magnitude;
-                distance = Mathf.Max(distance, 0.1f);
-
-                float force = (float)((G * a.mass * b.mass) / (distance * distance));
-
-                Vector2 acc = (force / a.mass) * toB.normalized;
-
-                a.ka4 += acc;
-            }
-        }
-
-        foreach (GameObject body in Bodies)
-        {
-            CelestialBody c = body.GetComponent<CelestialBody>();
-            c.kv4 = c.kv1 + c.ka4 * dt;
-        }
-
-        foreach (GameObject body in Bodies)
-        {
-            CelestialBody c = body.GetComponent<CelestialBody>();
-
-            Vector2 aAvg = (c.ka1 + 2 * c.ka2 + 2 * c.ka3 + c.ka4) / 6;
-
-            c.velocity = c.kv1 + aAvg * dt;
-
-            Vector2 vAvg = (c.kv1 + 2 * c.kv2 + 2 * c.kv3 + c.kv4) / 6;
-            c.pos += vAvg * dt;
-            c.transform.position = c.pos / (float)scale;
-        }
-
-
     }
-    /*
-    void SimulateStep()
+
+    public void RegisterBody(GameObject body)
     {
-        foreach (GameObject body in Bodies)
+        if (body != null && body.GetComponent<CelestialBody>() != null && !bodies.Contains(body))
         {
-            CelestialBody celestialBody = body.GetComponent<CelestialBody>();
-            celestialBody.netAcceleration = Vector2.zero;
-        }
-        foreach (GameObject bodyA in Bodies)
-        {
-            CelestialBody a = bodyA.GetComponent<CelestialBody>();
-
-            foreach (GameObject bodyB in Bodies)
-            {
-                if (bodyA == bodyB) continue;
-
-                CelestialBody b = bodyB.GetComponent<CelestialBody>();
-
-                Vector2 toB = (b.pos - a.pos);
-
-                float distance = toB.magnitude;
-                distance = Mathf.Max(distance, 0.1f);
-
-                float force = (float)((G * a.mass * b.mass) / (distance * distance));
-
-                Vector2 acc = (force / a.mass) * toB.normalized;
-
-                a.netAcceleration += acc;
-            }
-        }
-
-        foreach (GameObject body in Bodies)
-        {
-            CelestialBody c = body.GetComponent<CelestialBody>();
-
-            //THIS IS EULER INTEGRATION
-            //c.velocity += c.netAcceleration * dt;
-            //c.pos += c.velocity * dt;
-
-            //c.transform.position = (c.pos / (float)scale);
-
-            //velocity has to be the final slope, weighted and averaged
-
-            //start from the beginning, where we find k1 based off off
-            Vector2 kv1 = c.velocity;
-            Vector2 ka1 = c.netAcceleration;
-            Vector2 kv2 = kv1 + ka1 * (dt / 2);
-            Vector2 posHalf = c.pos + kv1 * (dt / 2);
-
-            //lets set the actual bodies internal variable to this first posHalf
-            c.posHalf1 = posHalf;
-
-
-            //we need to calculate what the net acceleration would be at this location
-            //remember, this net acceleration must be from position of ALL other planets HALF1;'s
-            Vector2 ka2 = Vector2.zero;
-            foreach (GameObject bodyA in Bodies)
-            {
-                CelestialBody a = bodyA.GetComponent<CelestialBody>();
-
-                foreach (GameObject bodyB in Bodies)
-                {
-                    if (bodyA == bodyB) continue;
-
-                    CelestialBody b = bodyB.GetComponent<CelestialBody>();
-
-                    Vector2 toB = (b.posHalf1 - posHalf);
-
-                    float distance = toB.magnitude;
-                    distance = Mathf.Max(distance, 0.1f);
-
-                    float force = (float)((G * a.mass * b.mass) / (distance * distance));
-
-                    Vector2 acc = (force / a.mass) * toB.normalized;
-
-                    ka2 += acc;
-                }
-            }
-
-            Vector2 kv3 = kv1 + ka2 * (dt / 2);
-            Vector2 posHalf2 = c.pos + kv3*(dt/ 2);
-            
-            Vector2 ka3 = Vector2.zero;
-            foreach (GameObject bodyA in Bodies)
-            {
-                CelestialBody a = bodyA.GetComponent<CelestialBody>();
-
-                foreach (GameObject bodyB in Bodies)
-                {
-                    if (bodyA == bodyB) continue;
-
-                    CelestialBody b = bodyB.GetComponent<CelestialBody>();
-
-                    Vector2 toB = (b.pos - posHalf2);
-
-                    float distance = toB.magnitude;
-                    distance = Mathf.Max(distance, 0.1f);
-
-                    float force = (float)((G * a.mass * b.mass) / (distance * distance));
-
-                    Vector2 acc = (force / a.mass) * toB.normalized;
-
-                    ka3 += acc;
-                }
-            }
-
-            Vector2 kv4 = kv1 + ka3 * dt;
-            Vector2 posFinal = c.pos + kv3 * dt;
-
-            Vector2 ka4 = Vector2.zero;
-            foreach (GameObject bodyA in Bodies)
-            {
-                CelestialBody a = bodyA.GetComponent<CelestialBody>();
-
-                foreach (GameObject bodyB in Bodies)
-                {
-                    if (bodyA == bodyB) continue;
-
-                    CelestialBody b = bodyB.GetComponent<CelestialBody>();
-
-                    Vector2 toB = (b.pos - posFinal);
-
-                    float distance = toB.magnitude;
-                    distance = Mathf.Max(distance, 0.1f);
-
-                    float force = (float)((G * a.mass * b.mass) / (distance * distance));
-
-                    Vector2 acc = (force / a.mass) * toB.normalized;
-
-                    ka4 += acc;
-                }
-            }
-
-            Vector2 aAvg = (ka1 + 2 * ka2 + 2 * ka3 + ka4) / 6;
-
-            c.velocity = kv1 + aAvg * dt;
-
-            Vector2 vAvg = (kv1 + 2 * kv2 + 2 * kv3 + kv4) / 6;
-            c.pos += vAvg * dt;
+            bodies.Add(body);
         }
     }
 
-    */
+    // Kept for backwards compatibility if UI buttons or other scripts call Simulate()
     public void Simulate()
     {
-        Bodies = GameObject.FindGameObjectsWithTag("Planet");
+        RefreshBodies();
+    }
+
+    private void SimulateStep(float stepDt)
+    {
+        if (bodies.Count == 0 || Mathf.Approximately((float)scale, 0f))
+        {
+            return;
+        }
+
+        // Clean up any destroyed objects if bodies were removed at runtime
+        bodies.RemoveAll(b => b == null);
+
+        List<CelestialBody> simBodies = new List<CelestialBody>(bodies.Count);
+        for (int i = 0; i < bodies.Count; i++)
+        {
+            CelestialBody cb = bodies[i].GetComponent<CelestialBody>();
+            if (cb != null)
+            {
+                cb.netAcceleration = Vector2.zero;
+                simBodies.Add(cb);
+            }
+        }
+
+        // Initial acceleration k_a1
+        for (int i = 0; i < simBodies.Count; i++)
+        {
+            CelestialBody a = simBodies[i];
+            for (int j = 0; j < simBodies.Count; j++)
+            {
+                if (i == j) continue;
+                a.netAcceleration += ComputeAcceleration(a.pos, simBodies[j].pos, simBodies[j].mass);
+            }
+        }
+
+        // Stage 1 -> Stage 2 half-step positions & velocities
+        for (int i = 0; i < simBodies.Count; i++)
+        {
+            CelestialBody c = simBodies[i];
+            c.kv1 = c.velocity;
+            c.ka1 = c.netAcceleration;
+            c.posHalf1 = c.pos + c.kv1 * (stepDt * 0.5f);
+        }
+
+        // Stage 2 acceleration k_a2 & velocity k_v2
+        for (int i = 0; i < simBodies.Count; i++)
+        {
+            CelestialBody a = simBodies[i];
+            a.ka2 = Vector2.zero;
+            for (int j = 0; j < simBodies.Count; j++)
+            {
+                if (i == j) continue;
+                a.ka2 += ComputeAcceleration(a.posHalf1, simBodies[j].posHalf1, simBodies[j].mass);
+            }
+            a.kv2 = a.kv1 + a.ka2 * (stepDt * 0.5f);
+        }
+
+        // Stage 2 -> Stage 3 half-step positions
+        for (int i = 0; i < simBodies.Count; i++)
+        {
+            CelestialBody c = simBodies[i];
+            c.posHalf2 = c.pos + c.kv2 * (stepDt * 0.5f);
+        }
+
+        // Stage 3 acceleration k_a3 & velocity k_v3
+        for (int i = 0; i < simBodies.Count; i++)
+        {
+            CelestialBody a = simBodies[i];
+            a.ka3 = Vector2.zero;
+            for (int j = 0; j < simBodies.Count; j++)
+            {
+                if (i == j) continue;
+                a.ka3 += ComputeAcceleration(a.posHalf2, simBodies[j].posHalf2, simBodies[j].mass);
+            }
+            a.kv3 = a.kv1 + a.ka3 * stepDt;
+        }
+
+        // Stage 3 -> Stage 4 full-step positions
+        for (int i = 0; i < simBodies.Count; i++)
+        {
+            CelestialBody c = simBodies[i];
+            c.posFull = c.pos + c.kv3 * stepDt;
+        }
+
+        // Stage 4 acceleration k_a4 & velocity k_v4
+        for (int i = 0; i < simBodies.Count; i++)
+        {
+            CelestialBody a = simBodies[i];
+            a.ka4 = Vector2.zero;
+            for (int j = 0; j < simBodies.Count; j++)
+            {
+                if (i == j) continue;
+                a.ka4 += ComputeAcceleration(a.posFull, simBodies[j].posFull, simBodies[j].mass);
+            }
+            a.kv4 = a.kv1 + a.ka4 * stepDt;
+        }
+
+        // Combine RK4 stages and update positions/transforms
+        float invScale = 1f / (float)scale;
+        for (int i = 0; i < simBodies.Count; i++)
+        {
+            CelestialBody c = simBodies[i];
+            Vector2 aAvg = (c.ka1 + 2f * c.ka2 + 2f * c.ka3 + c.ka4) / 6f;
+            Vector2 vAvg = (c.kv1 + 2f * c.kv2 + 2f * c.kv3 + c.kv4) / 6f;
+
+            c.velocity = c.kv1 + aAvg * stepDt;
+            c.pos += vAvg * stepDt;
+            c.transform.position = new Vector3(c.pos.x * invScale, c.pos.y * invScale, c.transform.position.z);
+        }
+    }
+
+    private Vector2 ComputeAcceleration(Vector2 fromPos, Vector2 toPos, double otherMass)
+    {
+        Vector2 delta = toPos - fromPos;
+        float distance = Mathf.Max(delta.magnitude, 0.1f);
+        double accMag = (G * otherMass) / ((double)distance * distance);
+        return delta.normalized * (float)accMag;
     }
 }
